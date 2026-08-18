@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>Thumb Tuner</title>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
+  }
+}
+</script>
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; height: 100%; background: #0f1b2d; color: #e8eef7;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    overflow: hidden;
+  }
+  #app { display: flex; height: 100%; }
+  #canvas-wrap { flex: 1; position: relative; }
+  #canvas-wrap canvas { display: block; }
+  #panel {
+    width: 340px; padding: 18px 20px; background: #142236;
+    border-left: 1px solid #24374f; overflow-y: auto;
+  }
+  h1 { font-size: 15px; margin: 0 0 4px; color: #7ef7f0; }
+  p.sub { font-size: 12px; color: #8fa3bd; margin: 0 0 18px; line-height: 1.5; }
+  .group { margin-bottom: 18px; padding-bottom: 14px; border-bottom: 1px solid #1e2f45; }
+  .group h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: #8fa3bd; margin: 0 0 10px; }
+  label { display: flex; justify-content: space-between; font-size: 12.5px; margin: 10px 0 3px; }
+  label span.val { color: #7ef7f0; font-variant-numeric: tabular-nums; }
+  input[type=range] { width: 100%; accent-color: #2dd4bf; }
+  .row { display: flex; gap: 8px; }
+  button {
+    background: #1c3049; color: #e8eef7; border: 1px solid #2dd4bf55;
+    border-radius: 6px; padding: 8px 10px; font-size: 12.5px; cursor: pointer;
+    flex: 1;
+  }
+  button.active, button:hover { background: #234163; border-color: #2dd4bf; }
+  #readout {
+    background: #0c1524; border: 1px solid #24374f; border-radius: 8px;
+    padding: 12px; font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    font-size: 11.5px; line-height: 1.55; white-space: pre-wrap; color: #b9e6ff;
+  }
+  #hint { font-size: 11.5px; color: #8fa3bd; margin-top: 10px; line-height: 1.5; }
+  #hint b { color: #e8eef7; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="canvas-wrap"></div>
+  <div id="panel">
+    <h1>Thumb Tuner</h1>
+    <p class="sub">Drag to orbit the view. Adjust the sliders until the thumb tip travels toward the index fingertip as "Pinch amount" goes to 1 — then copy the values at the bottom into <code>FINGERS.thumb</code> in Hand3D.jsx.</p>
+
+    <div class="group">
+      <h2>Base orientation (rest pose)</h2>
+      <label>baseRot.x (forward/back tilt) <span class="val" id="v-bx">0.40</span></label>
+      <input type="range" id="bx" min="-1.6" max="1.6" step="0.01" value="0.4" />
+      <label>baseRot.y (twist / roll) <span class="val" id="v-by">0.00</span></label>
+      <input type="range" id="by" min="-1.6" max="1.6" step="0.01" value="0" />
+      <label>baseRot.z (sideways swing) <span class="val" id="v-bz">-1.00</span></label>
+      <input type="range" id="bz" min="-1.6" max="1.6" step="0.01" value="-1.0" />
+    </div>
+
+    <div class="group">
+      <h2>Bend direction</h2>
+      <div class="row">
+        <button id="sign-neg">bendSign = -1</button>
+        <button id="sign-pos" class="active">bendSign = +1</button>
+      </div>
+      <label style="margin-top:14px;">Pinch amount (preview) <span class="val" id="v-bend">0.00</span></label>
+      <input type="range" id="bend" min="0" max="1" step="0.01" value="0" />
+      <div class="row" style="margin-top:8px;">
+        <button id="play">▶ Animate pinch</button>
+      </div>
+    </div>
+
+    <div class="group">
+      <h2>Values to copy back</h2>
+      <div id="readout"></div>
+    </div>
+
+    <div id="hint">
+      <b>What "correct" looks like:</b> at Pinch amount = 0 the thumb should rest naturally out to the side, not folded behind the palm. As you drag Pinch amount toward 1, the tip should sweep forward and across, approaching the teal index fingertip — not backward through the palm mesh.
+    </div>
+  </div>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+
+// ─── Scene setup ─────────────────────────────────────────────
+const wrap = document.getElementById('canvas-wrap');
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 100);
+camera.position.set(0, 0.5, 3.2);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+wrap.appendChild(renderer.domElement);
+
+function resize() {
+  const w = wrap.clientWidth, h = wrap.clientHeight;
+  renderer.setSize(w, h);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+}
+window.addEventListener('resize', resize);
+
+const key = new THREE.DirectionalLight(0xfff5e0, 1.6);
+key.position.set(3, 5, 3);
+scene.add(key);
+const fill = new THREE.DirectionalLight(0xc8d8ff, 0.5);
+fill.position.set(-4, 3, 1);
+scene.add(fill);
+const rim = new THREE.DirectionalLight(0xffe8d0, 0.4);
+rim.position.set(0, 2, -5);
+scene.add(rim);
+scene.add(new THREE.AmbientLight(0xd4c8ff, 0.35));
+
+// Simple manual orbit (no external controls dependency)
+let rotY = 0, rotX = -0.15, dragging = false, lastX = 0, lastY = 0;
+renderer.domElement.addEventListener('pointerdown', (e) => { dragging = true; lastX = e.clientX; lastY = e.clientY; });
+window.addEventListener('pointerup', () => dragging = false);
+window.addEventListener('pointermove', (e) => {
+  if (!dragging) return;
+  rotY += (e.clientX - lastX) * 0.008;
+  rotX = Math.max(-1.2, Math.min(0.8, rotX + (e.clientY - lastY) * 0.008));
+  lastX = e.clientX; lastY = e.clientY;
+});
+
+// ─── Materials ──────────────────────────────────────────────
+const skinMat = new THREE.MeshPhysicalMaterial({ color: 0xd1997a, roughness: 0.72, sheen: 0.2, sheenColor: 0xffcba4 });
+const jointMat = new THREE.MeshPhysicalMaterial({ color: 0xcc8a6c, roughness: 0.66, sheen: 0.25, sheenColor: 0xffcba4 });
+const targetMat = new THREE.MeshPhysicalMaterial({ color: 0x2dd4bf, transparent: true, opacity: 0.5, roughness: 0.4 });
+const thumbMat = new THREE.MeshPhysicalMaterial({ color: 0xe8b88a, roughness: 0.6, emissive: 0x331a00, emissiveIntensity: 0.15 });
+
+// ─── Palm (same outline as Hand3D.jsx) ─────────────────────────
+function buildPalmOutline() {
+  const s = new THREE.Shape();
+  s.moveTo(-0.20, -0.40);
+  s.bezierCurveTo(-0.27, -0.27, -0.26, -0.07, -0.23, 0.045);
+  s.bezierCurveTo(-0.24, 0.12, -0.21, 0.21, -0.185, 0.27);
+  s.bezierCurveTo(-0.16, 0.30, -0.07, 0.31, 0.0, 0.31);
+  s.bezierCurveTo(0.07, 0.31, 0.15, 0.30, 0.18, 0.27);
+  s.bezierCurveTo(0.22, 0.24, 0.27, 0.21, 0.32, 0.16);
+  s.bezierCurveTo(0.355, 0.12, 0.34, 0.02, 0.30, -0.07);
+  s.bezierCurveTo(0.27, -0.18, 0.245, -0.29, 0.22, -0.40);
+  s.bezierCurveTo(0.10, -0.455, -0.10, -0.455, -0.20, -0.40);
+  return s;
+}
+const palmGeo = new THREE.ExtrudeGeometry(buildPalmOutline(), {
+  depth: 0.17, bevelEnabled: true, bevelThickness: 0.045, bevelSize: 0.04, bevelSegments: 8, curveSegments: 16,
+});
+palmGeo.translate(0, 0, -0.085);
+const palmGroup = new THREE.Group();
+palmGroup.add(new THREE.Mesh(palmGeo, skinMat));
+const wrist = new THREE.Mesh(new THREE.CapsuleGeometry(0.1, 0.18, 8, 10), skinMat);
+wrist.position.set(0, -0.46, 0);
+palmGroup.add(wrist);
+scene.add(palmGroup);
+
+// ─── Generic finger builder (capsule bones) ────────────────────
+function buildFinger(bones, radii, mat, jMat) {
+  const group = new THREE.Group();
+  const joints = [];
+  let parent = group;
+  bones.forEach((len, i) => {
+    const r = radii[i];
+    const jointMesh = new THREE.Mesh(new THREE.SphereGeometry(r * 1.1, 12, 10), jMat);
+    parent.add(jointMesh);
+    const jGroup = new THREE.Group();
+    parent.add(jGroup);
+    const capLen = Math.max(len - r * 1.1, len * 0.35);
+    const bone = new THREE.Mesh(new THREE.CapsuleGeometry(r, capLen, 6, 12), mat);
+    bone.position.set(0, len / 2, 0);
+    jGroup.add(bone);
+    const next = new THREE.Group();
+    next.position.set(0, len, 0);
+    jGroup.add(next);
+    joints.push(jGroup);
+    parent = next;
+  });
+  const tip = new THREE.Mesh(new THREE.SphereGeometry(radii[radii.length - 1] * 0.9, 10, 10), jMat);
+  parent.add(tip);
+  return { group, joints };
+}
+
+// Index finger (reference target for the pinch)
+const index = buildFinger([0.28, 0.19, 0.135], [0.068, 0.052, 0.040], skinMat, jointMat);
+index.group.position.set(-0.185, 0.27, 0);
+index.group.rotation.set(0, 0, -0.065);
+index.joints[0].rotation.x = -0.10;
+index.joints[1].rotation.x = -0.14;
+index.joints[2].rotation.x = -0.12;
+scene.add(index.group);
+
+// Middle/ring/pinky just for visual context (static, resting)
+[
+  { bones: [0.31, 0.205, 0.145], radii: [0.072, 0.055, 0.043], pos: [0, 0.30, 0], rot: [0,0,0], curl: [0.11,0.15,0.13] },
+  { bones: [0.285, 0.19, 0.135], radii: [0.066, 0.051, 0.039], pos: [0.18, 0.27, 0], rot: [0,0,0.06], curl: [0.11,0.15,0.13] },
+  { bones: [0.21, 0.145, 0.105], radii: [0.053, 0.040, 0.031], pos: [0.32, 0.16, -0.01], rot: [0.02,0,0.15], curl: [0.14,0.18,0.14] },
+].forEach(f => {
+  const fi = buildFinger(f.bones, f.radii, skinMat, jointMat);
+  fi.group.position.set(...f.pos);
+  fi.group.rotation.set(...f.rot);
+  fi.joints[0].rotation.x = -f.curl[0];
+  fi.joints[1].rotation.x = -f.curl[1];
+  fi.joints[2].rotation.x = -f.curl[2];
+  scene.add(fi.group);
+});
+
+// Thumb — this is the one we're tuning
+const thumb = buildFinger([0.20, 0.155, 0.115], [0.075, 0.060, 0.047], thumbMat, jointMat);
+thumb.group.position.set(-0.255, -0.13, 0.05);
+scene.add(thumb.group);
+
+// Small marker sphere at the index fingertip so it's obvious where the
+// thumb should be heading toward
+const targetMarker = new THREE.Mesh(new THREE.SphereGeometry(0.02, 10, 10), new THREE.MeshBasicMaterial({ color: 0x2dd4bf }));
+scene.add(targetMarker);
+function updateTargetMarker() {
+  const p = new THREE.Vector3();
+  index.joints[2].children[0].getWorldPosition(p); // last bone segment origin-ish
+  // walk to the actual tip child (last child of last joint's "next" group)
+  const tipGroup = index.joints[2].children[1]; // the "next" group after distal bone
+  if (tipGroup) tipGroup.getWorldPosition(p);
+  targetMarker.position.copy(p);
+}
+
+// ─── Controls wiring ────────────────────────────────────────
+const state = { bx: 0.4, by: 0.0, bz: -1.0, bendSign: 1, bend: 0 };
+
+const els = {
+  bx: document.getElementById('bx'), vbx: document.getElementById('v-bx'),
+  by: document.getElementById('by'), vby: document.getElementById('v-by'),
+  bz: document.getElementById('bz'), vbz: document.getElementById('v-bz'),
+  bend: document.getElementById('bend'), vbend: document.getElementById('v-bend'),
+  signNeg: document.getElementById('sign-neg'), signPos: document.getElementById('sign-pos'),
+  play: document.getElementById('play'),
+  readout: document.getElementById('readout'),
+};
+
+const REST_CURL = [0.15, 0.18, 0.15];
+const MAX_BEND = [0.55, 0.55, 0.5];
+
+function applyThumb() {
+  thumb.group.rotation.set(state.bx, state.by, state.bz);
+  for (let i = 0; i < 3; i++) {
+    thumb.joints[i].rotation.x = -REST_CURL[i] + state.bendSign * state.bend * MAX_BEND[i];
+  }
+  els.readout.textContent =
+`baseRot: [${state.bx.toFixed(2)}, ${state.by.toFixed(2)}, ${state.bz.toFixed(2)}],
+restCurl: [0.15, 0.18, 0.15],
+maxBend: [0.55, 0.55, 0.5],
+bendSign: ${state.bendSign},
+
+// formula used in Hand3D.jsx's <Finger>:
+// rotation.x = -c + bendSign * bend * m`;
+}
+
+els.bx.addEventListener('input', () => { state.bx = +els.bx.value; els.vbx.textContent = state.bx.toFixed(2); applyThumb(); });
+els.by.addEventListener('input', () => { state.by = +els.by.value; els.vby.textContent = state.by.toFixed(2); applyThumb(); });
+els.bz.addEventListener('input', () => { state.bz = +els.bz.value; els.vbz.textContent = state.bz.toFixed(2); applyThumb(); });
+els.bend.addEventListener('input', () => { state.bend = +els.bend.value; els.vbend.textContent = state.bend.toFixed(2); applyThumb(); });
+els.signNeg.addEventListener('click', () => { state.bendSign = -1; els.signNeg.classList.add('active'); els.signPos.classList.remove('active'); applyThumb(); });
+els.signPos.addEventListener('click', () => { state.bendSign = 1; els.signPos.classList.add('active'); els.signNeg.classList.remove('active'); applyThumb(); });
+
+let animating = false, animT = 0;
+els.play.addEventListener('click', () => { animating = !animating; els.play.textContent = animating ? '⏸ Stop' : '▶ Animate pinch'; });
+
+applyThumb();
+
+// ─── Render loop ────────────────────────────────────────────
+function animate() {
+  requestAnimationFrame(animate);
+  if (animating) {
+    animT += 0.02;
+    state.bend = (Math.sin(animT) + 1) / 2;
+    els.bend.value = state.bend;
+    els.vbend.textContent = state.bend.toFixed(2);
+    applyThumb();
+  }
+  updateTargetMarker();
+
+  const camDist = 3.2;
+  camera.position.x = camDist * Math.sin(rotY) * Math.cos(rotX);
+  camera.position.z = camDist * Math.cos(rotY) * Math.cos(rotX);
+  camera.position.y = 0.4 + camDist * Math.sin(rotX);
+  camera.lookAt(0, 0.05, 0);
+
+  renderer.render(scene, camera);
+}
+resize();
+animate();
+</script>
+</body>
+</html>

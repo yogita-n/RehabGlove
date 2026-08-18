@@ -1,0 +1,19 @@
+{
+  "name": "rehab-glove-backend",
+  "version": "1.0.0",
+  "description": "Rehab Glove Backend — Node.js + Express + MQTT + Socket.IO",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js",
+    "sim": "node simulator/gloveSimulator.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "firebase-admin": "^13.4.0",
+    "mqtt": "^5.10.4",
+    "socket.io": "^4.8.1"
+  }
+}

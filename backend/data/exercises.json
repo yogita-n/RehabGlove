@@ -1,0 +1,89 @@
+[
+  {
+    "id": "open_close_v1",
+    "name": "Open–Close Hand",
+    "description": "Fully open and close all five fingers in sequence. Best starter exercise for global flexion/extension tracking.",
+    "type": "full_hand",
+    "activeFingers": ["thumb", "index", "middle", "ring", "pinky"],
+    "targets": {
+      "open": {
+        "thumb": { "max": 0.20 },
+        "index": { "max": 0.20 },
+        "middle": { "max": 0.20 },
+        "ring": { "max": 0.20 },
+        "pinky": { "max": 0.20 }
+      },
+      "close": {
+        "thumb": { "min": 0.75 },
+        "index": { "min": 0.75 },
+        "middle": { "min": 0.75 },
+        "ring": { "min": 0.75 },
+        "pinky": { "min": 0.75 }
+      }
+    },
+    "holdDurationMs": 1000,
+    "successThreshold": 0.70,
+    "failThreshold": 0.30,
+    "assistWindowMs": 5000,
+    "recommendedReps": 10,
+    "repRule": "A successful open (all fingers below extension threshold) followed by a close (all fingers above flexion threshold) counts as one rep.",
+    "states": ["idle", "opening", "open_hold", "closing", "close_hold", "rep_complete"],
+    "animationHint": "smooth_sine"
+  },
+  {
+    "id": "grasp_release_v1",
+    "name": "Grasp–Release",
+    "description": "Grasp an imaginary object firmly, hold, then release. Maps to functional object-interaction rehabilitation.",
+    "type": "full_hand",
+    "activeFingers": ["thumb", "index", "middle", "ring", "pinky"],
+    "targets": {
+      "open": {
+        "thumb": { "max": 0.15 },
+        "index": { "max": 0.15 },
+        "middle": { "max": 0.15 },
+        "ring": { "max": 0.15 },
+        "pinky": { "max": 0.15 }
+      },
+      "close": {
+        "thumb": { "min": 0.80 },
+        "index": { "min": 0.85 },
+        "middle": { "min": 0.85 },
+        "ring": { "min": 0.80 },
+        "pinky": { "min": 0.70 }
+      }
+    },
+    "holdDurationMs": 1500,
+    "successThreshold": 0.75,
+    "failThreshold": 0.25,
+    "assistWindowMs": 6000,
+    "recommendedReps": 8,
+    "repRule": "Full grasp (all fingers above flex threshold, held for holdDuration) followed by full release counts as one rep.",
+    "states": ["idle", "grasping", "grasp_hold", "releasing", "release_hold", "rep_complete"],
+    "animationHint": "quick_grasp"
+  },
+  {
+    "id": "pinch_v1",
+    "name": "Thumb–Index Pinch",
+    "description": "Touch thumb tip to index fingertip and release. Fine-motor opposition exercise for precision recovery.",
+    "type": "fine_motor",
+    "activeFingers": ["thumb", "index"],
+    "targets": {
+      "open": {
+        "thumb": { "max": 0.20 },
+        "index": { "max": 0.20 }
+      },
+      "close": {
+        "thumb": { "min": 0.70 },
+        "index": { "min": 0.70 }
+      }
+    },
+    "holdDurationMs": 800,
+    "successThreshold": 0.65,
+    "failThreshold": 0.30,
+    "assistWindowMs": 4000,
+    "recommendedReps": 12,
+    "repRule": "Thumb and index meet pinch threshold, hold, then separate. Other fingers are not scored.",
+    "states": ["idle", "pinching", "pinch_hold", "releasing", "release_hold", "rep_complete"],
+    "animationHint": "precise_pinch"
+  }
+]
